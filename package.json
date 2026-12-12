@@ -1,6 +1,6 @@
 {
   "name": "review-need",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Say whether a pull request needs a code review: the one rule for version-only and small-fix changes.",
   "license": "MIT",
   "private": true,

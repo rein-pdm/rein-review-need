@@ -5,7 +5,9 @@
 #   version-only  package.json changes only its "version" line (one line out,
 #                 one line in).
 #   small-fix     at most 2 files and 10 changed lines, and each file is a
-#                 .md or .mdx file or has only comment lines changed.
+#                 .md or .mdx file, has only comment lines changed, or is
+#                 package.json with only its "version" line changed (the
+#                 pin PR after a version bump).
 #   code          anything else.
 # A version-only or small-fix change needs no review when its author is
 # trusted: the authenticated user, or an owner, member or collaborator. An
@@ -68,13 +70,18 @@ def comment_only:
   .status != "renamed" and ((.patch // "") | length > 0)
   and ([.patch | split("\n")[] | select(startswith("+") or startswith("-"))
     | .[1:]] | all(.[]; comment_line or test("^\\s*$")));
+def version_file:
+  .filename == "package.json" and .additions == 1 and .deletions == 1
+  and one_version("-") and one_version("+");
 def small_file: ((.filename | doc_name)
-    and ((.previous_filename // .filename) | doc_name)) or comment_only;
+    and ((.previous_filename // .filename) | doc_name)) or comment_only
+  or version_file;
 def lines: [.[] | .additions + .deletions] | add;
 if length == 1 and (.[0] | .filename == "package.json"
   and .additions == 1 and .deletions == 1
   and one_version("-") and one_version("+")) then "version-only"
 elif length >= 1 and length <= 2 and lines <= 10 and all(.[]; small_file)
+  and ([.[] | select(version_file)] | length) <= 1
   then "small-fix"
 else "code" end'
 class="$(jq -r "$rules" <<<"$files")"

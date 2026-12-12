@@ -125,12 +125,32 @@ expect '{"need":true,"class":"code"}' "a file renamed from non-doc is code"
 scene "[$(file img.png 0 0 '')]"
 expect '{"need":true,"class":"code"}' "no patch is code"
 
+# A README line plus the version line: the pin PR after bump-at-merge.
+scene "[$M,$V]"
+expect '{"need":false,"class":"small-fix"}' "README plus version line"
+scene "[$M,$V]" stranger NONE
+expect '{"need":true,"class":"small-fix"}' "stranger README plus version line"
+scene "[$M,$(file package.json 1 1 '@@ -5 +5 @@
+-  "name": "a",
++  "name": "b",')]"
+expect '{"need":true,"class":"code"}' "README plus other package.json line"
+scene "[$M,$V,$(file a.md 1 1 '@@ -1 +1 @@
+-a
++b')]"
+expect '{"need":true,"class":"code"}' "README, version and a third file"
+scene "[$V,$(file sub/package.json 1 1 '@@ -3 +3 @@
+-  "version": "0.1.0",
++  "version": "0.1.1",')]"
+expect '{"need":true,"class":"code"}' "two version files are code"
+
 # Delta mode: the earlier approval holds over a small delta.
 scene "[$(file a.sh 9 9 'x'),$M,$M]"
 delta ahead "[$M]"
 expect '{"need":false,"class":"small-fix"}' "small delta keeps approval" abc0001
 delta ahead "[$V]"
 expect '{"need":false,"class":"version-only"}' "version delta keeps approval" abc0001
+delta ahead "[$M,$V]"
+expect '{"need":false,"class":"small-fix"}' "README plus version delta" abc0001
 delta ahead "[$(file a.sh 1 1 '@@ -1 +1 @@
 -a
 +b')]"
