@@ -1,0 +1,23 @@
+{
+  "name": "review-need",
+  "version": "0.1.0",
+  "description": "Say whether a pull request needs a code review: the one rule for version-only and small-fix changes.",
+  "license": "MIT",
+  "private": true,
+  "repository": "github:tupe12334/rein-review-need",
+  "keywords": [
+    "rein",
+    "rein-program",
+    "github",
+    "pull-requests"
+  ],
+  "files": [
+    "**/*.rein",
+    "scripts/",
+    "README.md",
+    "rein.json"
+  ],
+  "engines": {
+    "rein": "^0.1.4"
+  }
+}

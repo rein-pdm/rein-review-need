@@ -1,0 +1,164 @@
+#!/bin/sh
+# Run review-need.sh offline, against a stub gh that serves JSON fixtures.
+# It checks each class, trust, the delta mode, usage and fail-closed.
+cd "$(dirname "$0")/.." || exit 1
+root=$(pwd)
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin" "$tmp/fx" || exit 1
+FX=$tmp/fx
+export FX STUB_FAIL= GH_RETRY_SLEEP=0
+PATH=$tmp/bin:$PATH
+export PATH
+
+# The stub gh api: map the endpoint to a fixture, then apply --jq to it.
+cat > "$tmp/bin/gh" <<'STUB'
+#!/bin/sh
+[ "$1" = api ] || exit 1
+shift
+ep= filter=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --paginate) ;;
+    --jq) filter=$2; shift ;;
+    repos/*|user) ep=$1 ;;
+  esac
+  shift
+done
+case $ep in
+  */pulls/*/files) f=files ;;
+  */pulls/*) f=pr ;;
+  */compare/*) f=compare ;;
+  user) f=user ;;
+  *) echo "stub: no fixture for $ep" >&2; exit 1 ;;
+esac
+[ "$STUB_FAIL" = "$f" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+jq -r "$filter" < "$FX/$f.json"
+STUB
+chmod +x "$tmp/bin/gh" || exit 1
+
+URL=https://github.com/acme/app/pull/7
+fail=0
+printf '{"login":"Bot"}\n' > "$FX/user.json"
+
+# file <name> <additions> <deletions> <patch> [status] [previous]
+file() {
+  jq -nc --arg f "$1" --argjson a "$2" --argjson d "$3" --arg p "$4" \
+    --arg s "${5:-modified}" --arg o "${6:-$1}" \
+    '{filename: $f, previous_filename: $o, status: $s, additions: $a,
+      deletions: $d, patch: $p}'
+}
+
+# scene <files array> [author] [association] [changed_files]
+scene() {
+  n=${4:-$(printf '%s' "$1" | jq length)}
+  printf '{"head":{"sha":"abc1234"},"user":{"login":"%s"},
+  "author_association":"%s","changed_files":%s}\n' \
+    "${2:-Bot}" "${3:-NONE}" "$n" > "$FX/pr.json"
+  printf '%s\n' "$1" > "$FX/files.json"
+}
+
+# delta <status> <files array>: the compare of the reviewed sha to the head.
+delta() {
+  jq -nc --arg s "$1" --argjson f "$2" '{status: $s, files: $f}' \
+    > "$FX/compare.json"
+}
+
+# expect <want JSON> <name> [reviewed sha]
+expect() {
+  if [ -n "${3:-}" ]; then
+    got=$(bash "$root/scripts/review-need.sh" "$URL" "$3" 2>/dev/null)
+  else
+    got=$(bash "$root/scripts/review-need.sh" "$URL" 2>/dev/null)
+  fi
+  if [ "$got" = "$1" ]; then echo "ok   $2"; else
+    echo "FAIL $2: want $1, got $got"; fail=1; fi
+}
+
+V=$(file package.json 1 1 '@@ -3 +3 @@
+-  "version": "0.1.0",
++  "version": "0.1.1",')
+scene "[$V]"
+expect '{"need":false,"class":"version-only"}' "own version-only PR"
+scene "[$V]" stranger NONE
+expect '{"need":true,"class":"version-only"}' "stranger version-only PR"
+scene "[$V]" stranger COLLABORATOR
+expect '{"need":false,"class":"version-only"}' "collaborator version-only PR"
+scene "[$(file package.json 1 1 '@@ -5 +5 @@
+-  "name": "a",
++  "name": "b",')]"
+expect '{"need":true,"class":"code"}' "package.json other line is code"
+scene "[$V]" Bot OWNER 3
+expect '{"need":true,"class":"code"}' "incomplete file list is code"
+
+M=$(file README.md 1 1 '@@ -1 +1 @@
+-old
++new')
+scene "[$M]"
+expect '{"need":false,"class":"small-fix"}' "one README line"
+scene "[$M]" stranger NONE
+expect '{"need":true,"class":"small-fix"}' "stranger small fix needs review"
+scene "[$(file README.md 6 5 '@@ -1 +1 @@
++x')]"
+expect '{"need":true,"class":"code"}' "11 changed lines is code"
+scene "[$M,$M,$M]"
+expect '{"need":true,"class":"code"}' "3 files is code"
+scene "[$M,$(file docs/a.mdx 1 0 '@@ -1 +1 @@
++x')]"
+expect '{"need":false,"class":"small-fix"}' "two doc files"
+scene "[$(file main.rein 1 1 '@@ -1 +1 @@
+-// old note
++// new note')]"
+expect '{"need":false,"class":"small-fix"}' "comment-only lines"
+scene "[$(file run.sh 1 1 '@@ -1 +1 @@
+-#!/bin/sh
++#!/bin/bash')]"
+expect '{"need":true,"class":"code"}' "shebang change is code"
+scene "[$(file main.rein 2 0 '@@ -1 +1 @@
++// note
++const x = 1;')]"
+expect '{"need":true,"class":"code"}' "comment plus code is code"
+scene "[$(file note.txt 1 1 '@@ -1 +1 @@
+-a
++b' renamed old.md)]"
+expect '{"need":true,"class":"code"}' "a file renamed from non-doc is code"
+scene "[$(file img.png 0 0 '')]"
+expect '{"need":true,"class":"code"}' "no patch is code"
+
+# Delta mode: the earlier approval holds over a small delta.
+scene "[$(file a.sh 9 9 'x'),$M,$M]"
+delta ahead "[$M]"
+expect '{"need":false,"class":"small-fix"}' "small delta keeps approval" abc0001
+delta ahead "[$V]"
+expect '{"need":false,"class":"version-only"}' "version delta keeps approval" abc0001
+delta ahead "[$(file a.sh 1 1 '@@ -1 +1 @@
+-a
++b')]"
+expect '{"need":true,"class":"code"}' "code delta needs review" abc0001
+delta diverged "[$M]"
+expect '{"need":true,"class":"code"}' "diverged delta is code" abc0001
+delta identical '[]'
+expect '{"need":false,"class":"small-fix"}' "same head: nothing to review" abc0001
+scene "[$M]" stranger NONE
+delta ahead "[$M]"
+expect '{"need":true,"class":"small-fix"}' "stranger delta needs review" abc0001
+expect '{"need":true,"class":"small-fix"}' "- means the whole PR" -
+
+# Fail closed: an API error prints nothing and exits nonzero.
+scene "[$M]"
+for f in pr files user compare; do
+  if [ "$f" = files ]; then
+    out=$(STUB_FAIL=$f bash scripts/review-need.sh "$URL" 2>/dev/null)
+  else
+    out=$(STUB_FAIL=$f bash scripts/review-need.sh "$URL" abc0001 2>/dev/null)
+  fi
+  rc=$?
+  if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   $f error fails closed"
+  else echo "FAIL $f error: rc=$rc out=$out"; fail=1; fi
+done
+
+out=$(bash scripts/review-need.sh nope 2>/dev/null)
+rc=$?
+if [ $rc -eq 2 ] && [ -z "$out" ]; then echo "ok   usage exits 2"
+else echo "FAIL usage: rc=$rc"; fail=1; fi
+exit $fail

@@ -1,0 +1,36 @@
+interface Input {
+  /** The link of the pull request: a full URL or owner/repo#N. */
+  pr: string;
+  /** The head sha an earlier review approved, or - for the whole PR. With a
+   * sha, only the change from that sha to the current head is classified. */
+  reviewed: string;
+}
+
+interface Need {
+  /** Does the change need a code review? */
+  need: boolean;
+  /** version-only, small-fix or code. */
+  class: "version-only" | "small-fix" | "code";
+}
+
+/**
+ * Does a pull request need a review? The rule lives in scripts/review-need.sh,
+ * the one place for it. The last text is its JSON line. A script that
+ * cannot read the PR fails closed: the answer is need true, class code.
+ */
+export default async function main({ pr, reviewed }: Input) {
+  /** What did review-need.sh print for the PR? Read only: change nothing. */
+  const answer: Need = await request(`Run these two lines, and nothing
+    else, from the folder where review-need is installed:
+      P="$(readlink -f ~/.config/rein/programs/npm/node_modules/review-need)"
+      bash "$P/scripts/review-need.sh" "${pr}" "${reviewed}"
+    It prints one JSON line {"need": ..., "class": ...}. Copy need and class
+    exactly as printed. If the script exits nonzero or prints nothing,
+    answer need true, class code.`);
+
+  if (answer.need) {
+    return `{"need": true, "class": "${answer.class}"}`;
+  }
+
+  return `{"need": false, "class": "${answer.class}"}`;
+}
