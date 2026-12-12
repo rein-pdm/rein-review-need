@@ -21,7 +21,7 @@ One JSON line:
 | Class | The change | Needs a review |
 | --- | --- | --- |
 | `version-only` | `package.json` changes only its `"version"` line. | Only from an untrusted author. |
-| `small-fix` | At most 2 files and 10 changed lines. Each file is a `.md` or `.mdx` file, or has only comment lines changed. | Only from an untrusted author. |
+| `small-fix` | At most 2 files and 10 changed lines. Each file is a `.md` or `.mdx` file, has only comment lines changed, or is `package.json` with only its `"version"` line changed (one such file at most, as in a README pin PR after a version bump). | Only from an untrusted author. |
 | `code` | Anything else. | Always. |
 
 A trusted author is the authenticated GitHub user, or an owner, member or collaborator of the repository.
