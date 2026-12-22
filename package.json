@@ -1,6 +1,6 @@
 {
   "name": "review-need",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Say whether a pull request needs a code review: the one rule for version-only and small-fix changes.",
   "license": "MIT",
   "private": true,
@@ -18,6 +18,6 @@
     "rein.json"
   ],
   "engines": {
-    "rein": "^0.1.4"
+    "rein": "^0.1.39"
   }
 }
