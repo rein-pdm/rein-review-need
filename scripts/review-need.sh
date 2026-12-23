@@ -36,9 +36,19 @@ if [[ "$reviewed" != - && ! "$reviewed" =~ ^[0-9a-f]{7,40}$ ]]; then
   exit 2
 fi
 
-# gh with one retry after a wait, for a transient error.
+# gh with one retry after a wait, for a transient error. gh writes the error
+# body to stdout, so only the output of a call that succeeded is passed on.
 gh_api() {
-  gh api "$@" 2>/dev/null || { sleep "${GH_RETRY_SLEEP:-15}"; gh api "$@"; }
+  local out
+  if ! out="$(gh api "$@" 2>/dev/null)"; then
+    sleep "${GH_RETRY_SLEEP:-15}"
+    if ! out="$(gh api "$@")"; then
+      echo "review-need: failed twice: gh api $1 ${2:-}. Read the gh error" \
+        "above, then run review-need.sh again." >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$out"
 }
 
 pr="$(gh_api "$api/pulls/$number" \

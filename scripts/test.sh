@@ -32,6 +32,9 @@ case $ep in
   user) f=user ;;
   *) echo "stub: no fixture for $ep" >&2; exit 1 ;;
 esac
+# FLAKY: the first call of this fixture fails with a body on stdout, as gh does.
+[ "${STUB_FLAKY:-}" = "$f" ] && [ ! -e "$FX/flaked" ] &&
+  { : > "$FX/flaked"; echo '{"message":"Server Error"}'; exit 1; }
 [ "$STUB_FAIL" = "$f" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
 jq -r "$filter" < "$FX/$f.json"
 STUB
@@ -176,6 +179,23 @@ for f in pr files user compare; do
   if [ $rc -ne 0 ] && [ -z "$out" ]; then echo "ok   $f error fails closed"
   else echo "FAIL $f error: rc=$rc out=$out"; fail=1; fi
 done
+
+# A transient error leaves no error body in the answer.
+scene "[$M]"
+for f in pr files user; do
+  rm -f "$FX/flaked"
+  got=$(STUB_FLAKY=$f bash scripts/review-need.sh "$URL" 2>/dev/null)
+  if [ "$got" = '{"need":false,"class":"small-fix"}' ]; then
+    echo "ok   $f transient error retried"
+  else echo "FAIL $f transient error: got $got"; fail=1; fi
+done
+
+# A lasting error names the call that failed.
+err=$(STUB_FAIL=user bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
+case $err in
+  *"failed twice: gh api user"*) echo "ok   failure names the call" ;;
+  *) echo "FAIL failure cause: $err"; fail=1 ;;
+esac
 
 out=$(bash scripts/review-need.sh nope 2>/dev/null)
 rc=$?
