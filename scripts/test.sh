@@ -187,7 +187,7 @@ printf '#!/bin/sh\nexit 3\n' > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
 err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
 rm -f "$tmp/bin/jq"
 case $err in
-  *"exit 3 at:"*"Run code: "*) echo "ok   jq failure names the step" ;;
+  *"review-need: could not "*"The step failed with exit 3"*"Run code: "*) echo "ok   jq failure says what could not be done" ;;
   *) echo "FAIL jq failure: $err"; fail=1 ;;
 esac
 exit $fail

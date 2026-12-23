@@ -22,12 +22,12 @@
 # shortcut: a comment line is read by its first characters in any file type.
 set -euo pipefail
 # The run code that each message carries (same as run-code.sh of the
-# error-monitoring program; inlined so this package stands alone). On a failure
-# the EXIT trap names the command that failed, so a bare jq exit still says why.
+# error-monitoring program; inlined so this package stands alone). Each step
+# sets `step` in plain words; on a failure the EXIT trap says what could not be
+# done, and that the run code identifies the run.
 run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
-failed_cmd=
-trap 'failed_cmd=$BASH_COMMAND' ERR
-trap 'rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]] || echo "review-need: exit $rc at: ${failed_cmd:-unknown}. Run code: $run_code" >&2' EXIT
+step="finish the review check"
+trap 'rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]] || echo "review-need: could not ${step}. The step failed with exit $rc. Run again later; if it keeps failing, read the error above. Run code: $run_code" >&2' EXIT
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
 short_re='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
@@ -48,20 +48,25 @@ gh_api() {
   gh api "$@" 2>/dev/null || { sleep "${GH_RETRY_SLEEP:-15}"; gh api "$@"; }
 }
 
+step="read the pull request from GitHub"
 pr="$(gh_api "$api/pulls/$number" \
   --jq '[.head.sha, .user.login, .author_association, .changed_files] | @tsv')"
 IFS=$'\t' read -r head author assoc count <<<"$pr"
+step="read the signed-in GitHub user"
 me="$(gh_api user --jq '.login' | tr '[:upper:]' '[:lower:]')"
 
 delta=no
+step="read the changed files from GitHub"
 if [[ "$reviewed" == - ]]; then
   lines="$(gh_api --paginate "$api/pulls/$number/files" --jq '.[] | tojson')"
 else
   delta=yes
   cmp="$api/compare/$reviewed...$head"
+  step="compare the reviewed commit with the head"
   status="$(gh_api "$cmp" --jq '.status')"
   lines="$(gh_api --paginate "$cmp" --jq '.files[] | tojson')"
 fi
+step="read the changed files as JSON"
 files="$(jq -s . <<<"$lines")"
 
 rules='
@@ -91,11 +96,13 @@ elif length >= 1 and length <= 2 and lines <= 10 and all(.[]; small_file)
   and ([.[] | select(version_file)] | length) <= 1
   then "small-fix"
 else "code" end'
+step="classify the changed files"
 class="$(jq -r "$rules" <<<"$files")"
 # An empty delta changes nothing, so it is a small fix. A whole PR whose file
 # list is not complete, or a delta that is not ahead of the reviewed sha, is
 # code.
-# A bare assignment, so a failing jq exits here and the trap names it.
+# A bare assignment, so a failing jq exits here and the trap names the step.
+step="count the changed files"
 actual="$(jq length <<<"$files")"
 if [[ "$delta" == yes ]]; then
   [[ "$status" == ahead || "$status" == identical ]] || class=code
