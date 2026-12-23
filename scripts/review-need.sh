@@ -21,18 +21,25 @@
 # shortcut: the delta is judged on the PR author, not on each commit author.
 # shortcut: a comment line is read by its first characters in any file type.
 set -euo pipefail
+# The run code that each message carries (same as run-code.sh of the
+# error-monitoring program; inlined so this package stands alone). On a failure
+# the EXIT trap names the command that failed, so a bare jq exit still says why.
+run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
+failed_cmd=
+trap 'failed_cmd=$BASH_COMMAND' ERR
+trap 'rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]] || echo "review-need: exit $rc at: ${failed_cmd:-unknown}. Run code: $run_code" >&2' EXIT
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
 short_re='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
 if ! [[ "${1:-}" =~ $url_re || "${1:-}" =~ $short_re ]]; then
-  echo "usage: review-need.sh <pr-url | owner/repo#N> [<reviewed-sha>]" >&2
+  echo "usage: review-need.sh <pr-url | owner/repo#N> [<reviewed-sha>]. Run code: $run_code" >&2
   exit 2
 fi
 api="repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number=${BASH_REMATCH[3]}
 reviewed="${2:--}"
 if [[ "$reviewed" != - && ! "$reviewed" =~ ^[0-9a-f]{7,40}$ ]]; then
-  echo "usage: reviewed sha must be hex or -" >&2
+  echo "usage: reviewed sha must be hex or -. Run code: $run_code" >&2
   exit 2
 fi
 
