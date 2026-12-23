@@ -193,7 +193,7 @@ done
 # A lasting error names the call that failed.
 err=$(STUB_FAIL=user bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
 case $err in
-  *"failed twice: gh api user"*) echo "ok   failure names the call" ;;
+  *"failed twice: gh api user"*"Run code: "*) echo "ok   failure names the call and the run code" ;;
   *) echo "FAIL failure cause: $err"; fail=1 ;;
 esac
 

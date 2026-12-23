@@ -21,6 +21,9 @@
 # shortcut: the delta is judged on the PR author, not on each commit author.
 # shortcut: a comment line is read by its first characters in any file type.
 set -euo pipefail
+# The run code that each failure message carries (same as run-code.sh of the
+# error-monitoring program; inlined so this package stands alone).
+run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
 short_re='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
@@ -44,7 +47,7 @@ gh_api() {
     sleep "${GH_RETRY_SLEEP:-15}"
     if ! out="$(gh api "$@")"; then
       echo "review-need: failed twice: gh api $1 ${2:-}. Read the gh error" \
-        "above, then run review-need.sh again." >&2
+        "above, then run review-need.sh again. Run code: $run_code" >&2
       return 1
     fi
   fi
