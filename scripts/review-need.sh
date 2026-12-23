@@ -95,10 +95,12 @@ class="$(jq -r "$rules" <<<"$files")"
 # An empty delta changes nothing, so it is a small fix. A whole PR whose file
 # list is not complete, or a delta that is not ahead of the reviewed sha, is
 # code.
+# A bare assignment, so a failing jq exits here and the trap names it.
+actual="$(jq length <<<"$files")"
 if [[ "$delta" == yes ]]; then
   [[ "$status" == ahead || "$status" == identical ]] || class=code
   [[ "$files" != '[]' || "$status" != identical ]] || class=small-fix
-elif [[ "$(jq length <<<"$files")" != "$count" ]]; then
+elif [[ "$actual" != "$count" ]]; then
   class=code
 fi
 
