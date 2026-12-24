@@ -55,7 +55,7 @@ bash "$P/scripts/review-need.sh" <pr-url | owner/repo#N> [<reviewed-sha>]
 
 ## Fail closed
 
-A script that calls `review-need.sh` must treat a failed run as "needs a review".
+When `review-need.sh` fails, it exits nonzero and prints no answer on stdout. A script that calls it must treat a failed run as "needs a review". `main` does this: it then answers `{"need": true, "class": "code"}`.
 
 ## Test
 

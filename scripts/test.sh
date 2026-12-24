@@ -243,7 +243,7 @@ mkdir "$tmp/jq" "$tmp/tr" "$tmp/gh" "$tmp/date" || exit 1
 # Every jq step of the script: a failure stops it and names the step.
 cat > "$tmp/jq/jq" <<'STUB'
 #!/bin/sh
-case "$1 $2" in "$JQ_FAIL"*) echo "jq: stub error" >&2; exit 5 ;; esac
+case "$1 $2" in "$JQ_FAIL"*) echo "jq: stub error" >&2; exit "${JQ_EXIT:-5}" ;; esac
 exec "$REAL_JQ" "$@"
 STUB
 # tr fails only on the login in TR_FAIL.
@@ -273,6 +273,10 @@ says "jq classify failure" 5 "could not classify the changed files." "$URL"
 says "jq failure: the hint is about jq" 5 "First read the error above. Check that jq is installed" "$URL"
 JQ_FAIL="length"
 says "jq count failure" 5 "could not count the changed files." "$URL"
+# A step that exits 2 is not a usage error: it still names the step.
+export JQ_EXIT=2
+says "jq exit 2 names its step" 2 "could not count the changed files. The step failed with exit 2." "$URL"
+unset JQ_EXIT
 
 PATH=$tmp/tr:$OLDPATH
 export TR_FAIL=Author
@@ -315,24 +319,6 @@ case $err in
 esac
 [ -z "$session" ] || export CLAUDE_CODE_SESSION_ID="$session"
 PATH=$OLDPATH
-
-# A failing jq step exits nonzero and names the step and the run code.
-printf '#!/bin/sh\nexit 3\n' > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
-err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
-rm -f "$tmp/bin/jq"
-case $err in
-  *"review-need: could not "*"The step failed with exit 3"*"Run code: "*) echo "ok   jq failure says what could not be done" ;;
-  *) echo "FAIL jq failure: $err"; fail=1 ;;
-esac
-# A failing step that exits 2 is not a usage error: it still names the step and the run code.
-printf '#!/bin/sh\nexit 2\n' > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
-err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
-rc=$?
-rm -f "$tmp/bin/jq"
-case $err in
-  *"review-need: could not "*"The step failed with exit 2"*"Run code: "*) echo "ok   jq exit 2 says what could not be done" ;;
-  *) echo "FAIL jq exit 2: rc=$rc err=$err"; fail=1 ;;
-esac
 
 # A usage error stays a single line: no step message after it.
 err=$(bash scripts/review-need.sh nope 2>&1 >/dev/null)
