@@ -218,11 +218,14 @@ says "unknown PR: the hint names the link" 1 \
   "First read the error above. HTTP 404 means that GitHub has no pull request at '$URL'" "$URL"
 STUB_FAIL=compare
 says "unknown reviewed sha: the hint names the sha" 1 \
-  "First read the error above. HTTP 404 means that GitHub does not know the reviewed sha 'abc0001' in acme/app" "$URL" abc0001
+  "First read the error above. HTTP 404 can mean that GitHub does not know the reviewed sha 'abc0001' in acme/app" "$URL" abc0001
 case $err in
   *"no pull request at"*) echo "FAIL unknown sha blames the link: $err"; fail=1 ;;
   *) echo "ok   unknown reviewed sha: the PR link is not blamed" ;;
 esac
+STUB_ERR="No common ancestor between abc0001 and abc1234. (HTTP 404)"
+says "no common history: the hint names this cause too" 1 \
+  "or that this commit and the head have no common history. Give another commit sha, or - for the whole PR." "$URL" abc0001
 STUB_ERR=
 for f in user files; do
   STUB_FAIL=$f

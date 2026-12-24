@@ -99,7 +99,7 @@ else
   delta=yes
   cmp="$api/compare/$reviewed...$head"
   begin "compare the reviewed commit $reviewed with the head $head" \
-    "HTTP 404 means that GitHub does not know the reviewed sha '$reviewed' in ${api#repos/}: give a commit sha that GitHub has, or - for the whole PR. $gh_hint"
+    "HTTP 404 can mean that GitHub does not know the reviewed sha '$reviewed' in ${api#repos/}, or that this commit and the head have no common history. Give another commit sha, or - for the whole PR. $gh_hint"
   status="$(gh_api "$cmp" --jq '.status')"
   lines="$(gh_api --paginate "$cmp" --jq '.files[] | tojson')"
 fi
