@@ -23,16 +23,20 @@
 set -euo pipefail
 # The run code that each message carries (same as run-code.sh of the
 # error-monitoring program; inlined so this package stands alone). Each step
-# sets `step` in plain words; on a failure the EXIT trap says what could not be
-# done, and that the run code identifies the run.
+# calls `begin` with its name in plain words and what to check when it fails;
+# on a failure the EXIT trap prints both, and the run code.
 run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || echo no-date)-$$}
-step="finish the review check"
+begin() { step=$1 hint=$2; }
+begin "finish the review check" "Then run again."
+gh_hint="Check that gh is installed and signed in (gh auth login). For another GitHub or network error, run again later."
+jq_hint="Check that jq is installed and works (jq --version), then run again."
+tr_hint="Check that the tr command works, then run again."
 # Only usage_error is quiet: its own message already says what is wrong.
 usage=
 on_exit() {
   local rc=$?
   [[ $rc -ne 0 && -z "$usage" ]] || return 0
-  echo "review-need: could not ${step}. The step failed with exit $rc. First read the error above: a wrong PR link, a missing GitHub sign-in (gh auth login) or a missing tool (gh, jq) needs a fix before the next run. For a GitHub or network error, run again later. Run code: $run_code" >&2
+  echo "review-need: could not ${step}. The step failed with exit $rc. First read the error above. ${hint} Run code: $run_code" >&2
 }
 trap on_exit EXIT
 
@@ -61,34 +65,45 @@ fi
 
 # gh with one retry after a wait, for a transient error. Only the output of the
 # call that worked is printed: a failed call can print an error body or some
-# pages first. set -e is off inside $(...), so each failure is passed on here.
+# pages first. The error of each failed call stays on stderr, so it is never
+# lost. set -e is off inside $(...), so each failure is passed on here.
 gh_api() {
-  local out
-  out="$(gh api "$@" 2>/dev/null)" \
-    || { sleep "${GH_RETRY_SLEEP:-15}" && out="$(gh api "$@")"; } \
-    || return
+  local out rc wait=${GH_RETRY_SLEEP:-15}
+  if ! out="$(gh api "$@")"; then
+    echo "review-need: a GitHub call failed with the error above. Trying once more after $wait seconds. Run code: $run_code" >&2 || true
+    sleep "$wait" || {
+      rc=$?
+      echo "review-need: the wait before the second try failed, so there was no second try. If GH_RETRY_SLEEP is set (now '$wait'), it must be a number of seconds. Run code: $run_code" >&2 || true
+      return "$rc"
+    }
+    out="$(gh api "$@")" || return
+  fi
   printf '%s\n' "$out"
 }
 
-step="read the pull request from GitHub"
+begin "read the pull request from GitHub" \
+  "HTTP 404 means that GitHub has no pull request at '$1', or that the signed-in user cannot read it. $gh_hint"
 pr="$(gh_api "$api/pulls/$number" \
   --jq '[.head.sha, .user.login, .author_association, .changed_files] | @tsv')"
 IFS=$'\t' read -r head author assoc count <<<"$pr"
-step="read the signed-in GitHub user"
-me="$(gh_api user --jq '.login' | tr '[:upper:]' '[:lower:]')"
+begin "read the signed-in GitHub user" "$gh_hint"
+me="$(gh_api user --jq '.login')"
+begin "read the login of the signed-in GitHub user" "$tr_hint"
+me="$(tr '[:upper:]' '[:lower:]' <<<"$me")"
 
 delta=no
-step="read the changed files from GitHub"
+begin "read the changed files from GitHub" "$gh_hint"
 if [[ "$reviewed" == - ]]; then
   lines="$(gh_api --paginate "$api/pulls/$number/files" --jq '.[] | tojson')"
 else
   delta=yes
   cmp="$api/compare/$reviewed...$head"
-  step="compare the reviewed commit with the head"
+  begin "compare the reviewed commit $reviewed with the head $head" \
+    "HTTP 404 means that GitHub does not know the reviewed sha '$reviewed' in ${api#repos/}: give a commit sha that GitHub has, or - for the whole PR. $gh_hint"
   status="$(gh_api "$cmp" --jq '.status')"
   lines="$(gh_api --paginate "$cmp" --jq '.files[] | tojson')"
 fi
-step="read the changed files as JSON"
+begin "read the changed files as JSON" "$jq_hint"
 files="$(jq -s . <<<"$lines")"
 
 rules='
@@ -118,13 +133,13 @@ elif length >= 1 and length <= 2 and lines <= 10 and all(.[]; small_file)
   and ([.[] | select(version_file)] | length) <= 1
   then "small-fix"
 else "code" end'
-step="classify the changed files"
+begin "classify the changed files" "$jq_hint"
 class="$(jq -r "$rules" <<<"$files")"
 # An empty delta changes nothing, so it is a small fix. A whole PR whose file
 # list is not complete, or a delta that is not ahead of the reviewed sha, is
 # code.
 # Each command below is a bare assignment: set -e ignores a failure inside [[ ]].
-step="count the changed files"
+begin "count the changed files" "$jq_hint"
 actual="$(jq length <<<"$files")"
 if [[ "$delta" == yes ]]; then
   [[ "$status" == ahead || "$status" == identical ]] || class=code
@@ -133,7 +148,7 @@ elif [[ "$actual" != "$count" ]]; then
   class=code
 fi
 
-step="read the login of the pull request author"
+begin "read the login of the pull request author" "$tr_hint"
 author_login="$(tr '[:upper:]' '[:lower:]' <<<"$author")"
 need=true
 if [[ "$class" != code ]] \
@@ -141,5 +156,6 @@ if [[ "$class" != code ]] \
     || "$assoc" =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]]; then
   need=false
 fi
-step="print the answer"
+begin "print the answer" \
+  "Check that the standard output is open and that its disk is not full, then run again."
 printf '{"need":%s,"class":"%s"}\n' "$need" "$class"
