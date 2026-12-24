@@ -1,0 +1,11 @@
+interface Input {
+  /** usage: the inputs are wrong. failed: anything else. Never none here. */
+  error: "none" | "usage" | "failed";
+  /** One line: the script's error output and the run code. */
+  cause: string;
+}
+
+/** The one JSON line of a failed run: fail closed, and say why. */
+export default function failed({ error, cause }: Input) {
+  return `{"need":true,"class":"code","error":"${error}","cause":"${cause}"}`;
+}

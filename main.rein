@@ -1,3 +1,5 @@
+import { failed } from "./failed";
+
 interface Input {
   /** The link of the pull request: a full URL or owner/repo#N. */
   pr: string;
@@ -11,23 +13,38 @@ interface Need {
   need: boolean;
   /** version-only, small-fix or code. */
   class: "version-only" | "small-fix" | "code";
+  /** Why there is no answer. none: the script printed one. usage: its error
+   * output has "usage:" in any letter case, so the inputs are wrong. failed:
+   * anything else. */
+  error: "none" | "usage" | "failed";
+  /** One line: the script's error output and the run code. - without an
+   * error. */
+  cause: string;
 }
 
 /**
  * Does a pull request need a review? The rule lives in scripts/review-need.sh,
  * the one place for it. The last text is its JSON line. A script that
- * cannot read the PR fails closed: the answer is need true, class code.
+ * cannot read the PR fails closed: the answer is need true, class code, with
+ * the type of the error, its cause and the run code.
  */
 @timeout(0)
 export default async function main({ pr, reviewed }: Input) {
   /** What did review-need.sh print for the PR? Read only: change nothing. */
-  const answer: Need = await request(`Run these two lines, and nothing
+  const answer: Need = await request(`Run these lines, and nothing
     else, from the folder where review-need is installed:
       P="$(readlink -f ~/.config/rein/programs/npm/node_modules/review-need)"
-      bash "$P/scripts/review-need.sh" "${pr}" "${reviewed}"
+      code="\${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
+      bash "$P/scripts/review-need.sh" "${pr}" "${reviewed}" ||
+        echo "review-need.sh failed with exit $?. Run code: $code" >&2
     It prints one JSON line {"need": ..., "class": ...}. Copy need and class
-    exactly as printed. If the script exits nonzero or prints nothing,
-    answer need true, class code.`);
+    exactly as printed, with error none and cause -. If it fails or prints no
+    JSON line, answer need true, class code, the error, and as cause its whole
+    error output on one line, with ' for each " and / for each backslash.`);
+
+  if (answer.error !== "none") {
+    return failed(error=answer.error, cause=answer.cause);
+  }
 
   if (answer.need) {
     return `{"need": true, "class": "${answer.class}"}`;

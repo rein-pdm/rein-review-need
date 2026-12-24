@@ -28,6 +28,12 @@ A trusted author is the authenticated GitHub user, or an owner, member or collab
 
 The answer skips the review only. CI, gates, change requests and open review threads still hold; other programs check them.
 
+When the script fails, `main` adds the reason to its answer. `error` is `usage` (the inputs are wrong) or `failed` (anything else), and `cause` holds the error output and the run code:
+
+```json
+{"need":true,"class":"code","error":"failed","cause":"review-need.sh failed with exit 1. Run code: 20260102T030405Z-42"}
+```
+
 ## Delta mode
 
 Give the head sha an earlier review approved. Only the change from that sha to the current head is classified. A small push after an approval is a `small-fix` or `version-only` delta, so the earlier approval still counts and no new review round starts.
