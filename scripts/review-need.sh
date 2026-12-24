@@ -17,7 +17,8 @@
 # current head is classified, so a small push after an approval keeps it. A
 # reviewed sha that is not an ancestor of the head is a code change; so is a
 # delta that merges the base in (it lists many files).
-# Any failed step exits nonzero with no stdout (fail closed).
+# Any failed step (gh, jq, tr) exits nonzero with no stdout (fail closed), so a
+# caller never reads a guess.
 # shortcut: the delta is judged on the PR author, not on each commit author.
 # shortcut: a comment line is read by its first characters in any file type.
 set -euo pipefail
