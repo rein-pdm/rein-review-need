@@ -182,6 +182,99 @@ rc=$?
 if [ $rc -eq 2 ] && [ -z "$out" ]; then echo "ok   usage exits 2"
 else echo "FAIL usage: rc=$rc"; fail=1; fi
 
+# says <name> <want rc> <want text> [args]: the run prints no answer, exits
+# with that code, and its error output has the text and the run code.
+says() {
+  name=$1 want=$2 text=$3
+  shift 3
+  out=$(bash "$root/scripts/review-need.sh" "$@" 2>"$tmp/err")
+  rc=$?
+  err=$(cat "$tmp/err")
+  case $err in
+    *"$text"*"Run code: "*) said=yes ;;
+    *) said=no ;;
+  esac
+  if [ "$rc" -eq "$want" ] && [ -z "$out" ] && [ $said = yes ]; then
+    echo "ok   $name"
+  else echo "FAIL $name: rc=$rc out=$out err=$err"; fail=1; fi
+}
+
+# Each usage message says what is wrong.
+says "no link" 2 "the pull request link is missing."
+says "not a PR link" 2 "'nope' is not a pull request link" nope
+says "sha with other characters" 2 "'xyz1234' has characters other than" "$URL" xyz1234
+says "short sha" 2 "has 6 characters, but it needs 7 to 40" "$URL" abc123
+says "long sha" 2 "has 41 characters, but it needs 7 to 40" "$URL" \
+  aaaaaaaaaabbbbbbbbbbccccccccccdddddddddde
+
+# A lasting error: the message points to the error above before a new run.
+STUB_FAIL=pr
+says "gh error comes first" 1 "HTTP 500" "$URL"
+says "read the error first" 1 "First read the error above" "$URL"
+STUB_FAIL=
+
+# Stubs in their own folders, put first on PATH for one case each.
+OLDPATH=$PATH
+REAL_JQ=$(command -v jq) REAL_TR=$(command -v tr) REAL_GH=$tmp/bin/gh
+export REAL_JQ REAL_TR REAL_GH
+mkdir "$tmp/jq" "$tmp/tr" "$tmp/gh" "$tmp/date" || exit 1
+
+# Every jq step of the script: a failure stops it and names the step.
+cat > "$tmp/jq/jq" <<'STUB'
+#!/bin/sh
+case "$1 $2" in "$JQ_FAIL"*) echo "jq: stub error" >&2; exit 5 ;; esac
+exec "$REAL_JQ" "$@"
+STUB
+# tr fails only on the author's login, not on the signed-in user's.
+cat > "$tmp/tr/tr" <<'STUB'
+#!/bin/sh
+in=$(cat)
+[ "$in" = Author ] && { echo "tr: stub error" >&2; exit 4; }
+printf '%s\n' "$in" | "$REAL_TR" "$@"
+STUB
+# gh fails once with an error body on stdout, then works.
+cat > "$tmp/gh/gh" <<'STUB'
+#!/bin/sh
+[ -e "$FX/failed" ] || { : > "$FX/failed"; echo '{"message":"Bad"}'; exit 1; }
+exec "$REAL_GH" "$@"
+STUB
+printf '#!/bin/sh\nexit 1\n' > "$tmp/date/date"
+chmod +x "$tmp/jq/jq" "$tmp/tr/tr" "$tmp/gh/gh" "$tmp/date/date" || exit 1
+
+PATH=$tmp/jq:$OLDPATH
+export JQ_FAIL
+JQ_FAIL="-s ."
+says "jq file list failure" 5 "could not read the changed files as JSON." "$URL"
+JQ_FAIL="-r 
+def version_line"
+says "jq classify failure" 5 "could not classify the changed files." "$URL"
+JQ_FAIL="length"
+says "jq count failure" 5 "could not count the changed files." "$URL"
+
+PATH=$tmp/tr:$OLDPATH
+scene "[$M]" Author OWNER
+says "tr failure on the author" 4 "could not read the login of the pull request author." "$URL"
+scene "[$M]"
+
+PATH=$tmp/gh:$OLDPATH
+expect '{"need":false,"class":"small-fix"}' "a failed first gh call leaves no output"
+
+PATH=$OLDPATH
+STUB_FAIL=pr GH_RETRY_SLEEP=bad
+says "a failed wait stops the script" 1 "could not read the pull request from GitHub." "$URL"
+STUB_FAIL= GH_RETRY_SLEEP=0
+
+PATH=$tmp/date:$OLDPATH
+session=${CLAUDE_CODE_SESSION_ID:-}
+unset CLAUDE_CODE_SESSION_ID
+err=$(bash scripts/review-need.sh nope 2>&1)
+case $err in
+  *"Run code: no-date-"*) echo "ok   a date failure keeps a run code" ;;
+  *) echo "FAIL date failure: $err"; fail=1 ;;
+esac
+[ -z "$session" ] || export CLAUDE_CODE_SESSION_ID="$session"
+PATH=$OLDPATH
+
 # A failing jq step exits nonzero and names the step and the run code.
 printf '#!/bin/sh\nexit 3\n' > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
 err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)

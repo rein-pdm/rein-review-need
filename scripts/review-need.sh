@@ -17,7 +17,7 @@
 # current head is classified, so a small push after an approval keeps it. A
 # reviewed sha that is not an ancestor of the head is a code change; so is a
 # delta that merges the base in (it lists many files).
-# Any API error exits nonzero with no stdout (fail closed).
+# Any failed step exits nonzero with no stdout (fail closed).
 # shortcut: the delta is judged on the PR author, not on each commit author.
 # shortcut: a comment line is read by its first characters in any file type.
 set -euo pipefail
@@ -25,31 +25,49 @@ set -euo pipefail
 # error-monitoring program; inlined so this package stands alone). Each step
 # sets `step` in plain words; on a failure the EXIT trap says what could not be
 # done, and that the run code identifies the run.
-run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
+run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || echo no-date)-$$}
 step="finish the review check"
-# Only the usage paths are quiet: they set `usage` and their message already says what to do.
+# Only usage_error is quiet: its own message already says what is wrong.
 usage=
-trap 'rc=$?; [[ $rc -eq 0 || -n $usage ]] || echo "review-need: could not ${step}. The step failed with exit $rc. Run again later; if it keeps failing, read the error above. Run code: $run_code" >&2' EXIT
+on_exit() {
+  local rc=$?
+  [[ $rc -ne 0 && -z "$usage" ]] || return 0
+  echo "review-need: could not ${step}. The step failed with exit $rc. First read the error above: a wrong PR link, a missing GitHub sign-in (gh auth login) or a missing tool (gh, jq) needs a fix before the next run. For a GitHub or network error, run again later. Run code: $run_code" >&2
+}
+trap on_exit EXIT
+
+# Say what is wrong with an argument and how to call the script, then exit 2.
+usage_error() {
+  usage=1
+  echo "review-need: $1 Usage: review-need.sh <pr-url | owner/repo#N> [<reviewed-sha>]. Run code: $run_code" >&2 || true
+  exit 2
+}
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
 short_re='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
-if ! [[ "${1:-}" =~ $url_re || "${1:-}" =~ $short_re ]]; then
-  usage=1
-  echo "usage: review-need.sh <pr-url | owner/repo#N> [<reviewed-sha>]. Run code: $run_code" >&2
-  exit 2
+[[ -n "${1:-}" ]] || usage_error "the pull request link is missing."
+if ! [[ "$1" =~ $url_re || "$1" =~ $short_re ]]; then
+  usage_error "'$1' is not a pull request link such as https://github.com/owner/repo/pull/7 or owner/repo#7."
 fi
 api="repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number=${BASH_REMATCH[3]}
 reviewed="${2:--}"
-if [[ "$reviewed" != - && ! "$reviewed" =~ ^[0-9a-f]{7,40}$ ]]; then
-  usage=1
-  echo "usage: reviewed sha must be hex or -. Run code: $run_code" >&2
-  exit 2
+if [[ "$reviewed" != - ]]; then
+  [[ "$reviewed" =~ ^[0-9a-f]+$ ]] \
+    || usage_error "the reviewed sha '$reviewed' has characters other than 0-9 and a-f (lower case). Give a commit sha, or - for the whole PR."
+  [[ ${#reviewed} -ge 7 && ${#reviewed} -le 40 ]] \
+    || usage_error "the reviewed sha '$reviewed' has ${#reviewed} characters, but it needs 7 to 40. Give a commit sha, or - for the whole PR."
 fi
 
-# gh with one retry after a wait, for a transient error.
+# gh with one retry after a wait, for a transient error. Only the output of the
+# call that worked is printed: a failed call can print an error body or some
+# pages first. set -e is off inside $(...), so each failure is passed on here.
 gh_api() {
-  gh api "$@" 2>/dev/null || { sleep "${GH_RETRY_SLEEP:-15}"; gh api "$@"; }
+  local out
+  out="$(gh api "$@" 2>/dev/null)" \
+    || { sleep "${GH_RETRY_SLEEP:-15}" && out="$(gh api "$@")"; } \
+    || return
+  printf '%s\n' "$out"
 }
 
 step="read the pull request from GitHub"
@@ -105,7 +123,7 @@ class="$(jq -r "$rules" <<<"$files")"
 # An empty delta changes nothing, so it is a small fix. A whole PR whose file
 # list is not complete, or a delta that is not ahead of the reviewed sha, is
 # code.
-# A bare assignment, so a failing jq exits here and the trap names the step.
+# Each command below is a bare assignment: set -e ignores a failure inside [[ ]].
 step="count the changed files"
 actual="$(jq length <<<"$files")"
 if [[ "$delta" == yes ]]; then
@@ -115,11 +133,13 @@ elif [[ "$actual" != "$count" ]]; then
   class=code
 fi
 
-step="print the answer"
+step="read the login of the pull request author"
+author_login="$(tr '[:upper:]' '[:lower:]' <<<"$author")"
 need=true
 if [[ "$class" != code ]] \
-  && [[ "$(tr '[:upper:]' '[:lower:]' <<<"$author")" == "$me" \
+  && [[ "$author_login" == "$me" \
     || "$assoc" =~ ^(OWNER|MEMBER|COLLABORATOR)$ ]]; then
   need=false
 fi
+step="print the answer"
 printf '{"need":%s,"class":"%s"}\n' "$need" "$class"
