@@ -27,11 +27,14 @@ set -euo pipefail
 # done, and that the run code identifies the run.
 run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}
 step="finish the review check"
-trap 'rc=$?; [[ $rc -eq 0 || $rc -eq 2 ]] || echo "review-need: could not ${step}. The step failed with exit $rc. Run again later; if it keeps failing, read the error above. Run code: $run_code" >&2' EXIT
+# Only the usage paths are quiet: they set `usage` and their message already says what to do.
+usage=
+trap 'rc=$?; [[ $rc -eq 0 || -n $usage ]] || echo "review-need: could not ${step}. The step failed with exit $rc. Run again later; if it keeps failing, read the error above. Run code: $run_code" >&2' EXIT
 
 url_re='^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$'
 short_re='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
 if ! [[ "${1:-}" =~ $url_re || "${1:-}" =~ $short_re ]]; then
+  usage=1
   echo "usage: review-need.sh <pr-url | owner/repo#N> [<reviewed-sha>]. Run code: $run_code" >&2
   exit 2
 fi
@@ -39,6 +42,7 @@ api="repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
 number=${BASH_REMATCH[3]}
 reviewed="${2:--}"
 if [[ "$reviewed" != - && ! "$reviewed" =~ ^[0-9a-f]{7,40}$ ]]; then
+  usage=1
   echo "usage: reviewed sha must be hex or -. Run code: $run_code" >&2
   exit 2
 fi

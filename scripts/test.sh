@@ -190,4 +190,20 @@ case $err in
   *"review-need: could not "*"The step failed with exit 3"*"Run code: "*) echo "ok   jq failure says what could not be done" ;;
   *) echo "FAIL jq failure: $err"; fail=1 ;;
 esac
+# A failing step that exits 2 is not a usage error: it still names the step and the run code.
+printf '#!/bin/sh\nexit 2\n' > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
+err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
+rc=$?
+rm -f "$tmp/bin/jq"
+case $err in
+  *"review-need: could not "*"The step failed with exit 2"*"Run code: "*) echo "ok   jq exit 2 says what could not be done" ;;
+  *) echo "FAIL jq exit 2: rc=$rc err=$err"; fail=1 ;;
+esac
+
+# A usage error stays a single line: no step message after it.
+err=$(bash scripts/review-need.sh nope 2>&1 >/dev/null)
+case $err in
+  *"could not "*) echo "FAIL usage is quiet: $err"; fail=1 ;;
+  *) echo "ok   usage stays quiet" ;;
+esac
 exit $fail
