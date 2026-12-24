@@ -115,6 +115,7 @@ elif [[ "$actual" != "$count" ]]; then
   class=code
 fi
 
+step="print the answer"
 need=true
 if [[ "$class" != code ]] \
   && [[ "$(tr '[:upper:]' '[:lower:]' <<<"$author")" == "$me" \

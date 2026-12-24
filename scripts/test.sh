@@ -206,4 +206,11 @@ case $err in
   *"could not "*) echo "FAIL usage is quiet: $err"; fail=1 ;;
   *) echo "ok   usage stays quiet" ;;
 esac
+
+# A failed write of the answer names that step, not the one before it.
+err=$(bash scripts/review-need.sh "$URL" 2>&1 >&-)
+case $err in
+  *"review-need: could not print the answer."*"Run code: "*) echo "ok   write failure names its step" ;;
+  *) echo "FAIL write failure: $err"; fail=1 ;;
+esac
 exit $fail
