@@ -18,7 +18,7 @@ interface Need {
  * the one place for it. The last text is its JSON line. A script that
  * cannot read the PR fails closed: the answer is need true, class code.
  */
-@timeout(0)
+@timeout("3h")
 export default async function main({ pr, reviewed }: Input) {
   /** What did review-need.sh print for the PR? Read only: change nothing. */
   const answer: Need = await request(`Run these two lines, and nothing
