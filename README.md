@@ -7,7 +7,7 @@ It is the one place for that rule. Other programs read its answer and keep no co
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-review-need#v0.1.2
+rein install -g github:tupe12334/rein-review-need#v0.1.3
 ```
 
 ## Answer
