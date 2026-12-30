@@ -1,8 +1,8 @@
 {
   "name": "review-need",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Say whether a pull request needs a code review: the one rule for version-only and small-fix changes.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "repository": "github:tupe12334/rein-review-need",
   "keywords": [

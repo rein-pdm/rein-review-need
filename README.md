@@ -7,7 +7,7 @@ It is the one place for that rule. Other programs read its answer and keep no co
 ## Install
 
 ```sh
-rein install -g github:tupe12334/rein-review-need#v0.1.3
+rein install -g github:tupe12334/rein-review-need#v0.1.4
 ```
 
 ## Answer
@@ -62,3 +62,7 @@ The script exits nonzero and prints nothing when the GitHub API fails, so a call
 ```sh
 sh scripts/test.sh
 ```
+
+## License
+
+[PolyForm Shield 1.0.0](LICENSE).
