@@ -1,5 +1,8 @@
 #!/bin/sh
-command -v rein >/dev/null ||
-  { echo "rein not found; install it to push"; exit 1; }
+if ! command -v rein >/dev/null; then
+  run_code=${CLAUDE_CODE_SESSION_ID:-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || echo no-date)-$$}
+  echo "pre-push: could not check this push, because rein is not installed. Install rein, then push again. Run code: $run_code" >&2
+  exit 1
+fi
 rein check . || exit $?
 sh "$(dirname "$0")/../scripts/test.sh" || exit $?

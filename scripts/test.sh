@@ -75,6 +75,14 @@ expect() {
     echo "FAIL $2: want $1, got $got"; fail=1; fi
 }
 
+# The pre-push hook without rein on PATH: it stops, says why and gives the run code.
+err=$(CLAUDE_CODE_SESSION_ID=run-7 PATH=$tmp/none /bin/sh .githooks/pre-push 2>&1 >/dev/null)
+rc=$?
+case "$rc $err" in
+  "1 pre-push: "*"rein is not installed"*"Run code: run-7") echo "ok   pre-push without rein" ;;
+  *) echo "FAIL pre-push without rein: rc=$rc err=$err"; fail=1 ;;
+esac
+
 V=$(file package.json 1 1 '@@ -3 +3 @@
 -  "version": "0.1.0",
 +  "version": "0.1.1",')
