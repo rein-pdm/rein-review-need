@@ -55,7 +55,7 @@ bash "$P/scripts/review-need.sh" <pr-url | owner/repo#N> [<reviewed-sha>]
 
 ## Fail closed
 
-The script exits nonzero and prints nothing when the GitHub API fails, so a caller never reads a guess. `main` answers `{"need": true, "class": "code"}` in that case: an unreadable PR is reviewed.
+When `review-need.sh` fails, it exits nonzero and prints no answer on stdout. A script that calls it must treat a failed run as "needs a review".
 
 ## Test
 

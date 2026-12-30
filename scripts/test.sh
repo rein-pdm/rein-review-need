@@ -7,7 +7,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/fx" || exit 1
 FX=$tmp/fx
-export FX STUB_FAIL= GH_RETRY_SLEEP=0
+export FX STUB_FAIL= STUB_ERR= GH_RETRY_SLEEP=0
 PATH=$tmp/bin:$PATH
 export PATH
 
@@ -32,7 +32,7 @@ case $ep in
   user) f=user ;;
   *) echo "stub: no fixture for $ep" >&2; exit 1 ;;
 esac
-[ "$STUB_FAIL" = "$f" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+[ "$STUB_FAIL" = "$f" ] && { echo "gh: ${STUB_ERR:-Server Error (HTTP 500)}" >&2; exit 1; }
 jq -r "$filter" < "$FX/$f.json"
 STUB
 chmod +x "$tmp/bin/gh" || exit 1
@@ -181,4 +181,156 @@ out=$(bash scripts/review-need.sh nope 2>/dev/null)
 rc=$?
 if [ $rc -eq 2 ] && [ -z "$out" ]; then echo "ok   usage exits 2"
 else echo "FAIL usage: rc=$rc"; fail=1; fi
+
+# says <name> <want rc> <want text> [args]: the run prints no answer, exits
+# with that code, and its error output has the text and the run code.
+says() {
+  name=$1 want=$2 text=$3
+  shift 3
+  out=$(bash "$root/scripts/review-need.sh" "$@" 2>"$tmp/err")
+  rc=$?
+  err=$(cat "$tmp/err")
+  case $err in
+    *"$text"*"Run code: "*) said=yes ;;
+    *) said=no ;;
+  esac
+  if [ "$rc" -eq "$want" ] && [ -z "$out" ] && [ $said = yes ]; then
+    echo "ok   $name"
+  else echo "FAIL $name: rc=$rc out=$out err=$err"; fail=1; fi
+}
+
+# Each usage message says what is wrong.
+says "no link" 2 "the pull request link is missing."
+says "not a PR link" 2 "'nope' is not a pull request link" nope
+says "sha with other characters" 2 "'xyz1234' has characters other than" "$URL" xyz1234
+says "short sha" 2 "has 6 characters, but it needs 7 to 40" "$URL" abc123
+says "long sha" 2 "has 41 characters, but it needs 7 to 40" "$URL" \
+  aaaaaaaaaabbbbbbbbbbccccccccccdddddddddde
+
+# A lasting error: the message points to the error above before a new run.
+STUB_FAIL=pr
+says "gh error comes first" 1 "HTTP 500" "$URL"
+says "read the error first" 1 "First read the error above" "$URL"
+
+# The hint fits the step that failed.
+STUB_ERR="Not Found (HTTP 404)"
+says "unknown PR: the hint names the link" 1 \
+  "First read the error above. HTTP 404 means that GitHub has no pull request at '$URL'" "$URL"
+STUB_FAIL=compare
+says "unknown reviewed sha: the hint names the sha" 1 \
+  "First read the error above. HTTP 404 can mean that GitHub does not know the reviewed sha 'abc0001' in acme/app" "$URL" abc0001
+case $err in
+  *"no pull request at"*) echo "FAIL unknown sha blames the link: $err"; fail=1 ;;
+  *) echo "ok   unknown reviewed sha: the PR link is not blamed" ;;
+esac
+STUB_ERR="No common ancestor between abc0001 and abc1234. (HTTP 404)"
+says "no common history: the hint names this cause too" 1 \
+  "or that this commit and the head have no common history. Give another commit sha, or - for the whole PR." "$URL" abc0001
+STUB_ERR=
+for f in user files; do
+  STUB_FAIL=$f
+  says "$f failure: the hint is about gh" 1 \
+    "First read the error above. Check that gh is installed and signed in" "$URL"
+done
+STUB_FAIL=
+
+# Stubs in their own folders, put first on PATH for one case each.
+OLDPATH=$PATH
+REAL_JQ=$(command -v jq) REAL_TR=$(command -v tr) REAL_GH=$tmp/bin/gh
+export REAL_JQ REAL_TR REAL_GH
+mkdir "$tmp/jq" "$tmp/tr" "$tmp/gh" "$tmp/date" || exit 1
+
+# Every jq step of the script: a failure stops it and names the step.
+cat > "$tmp/jq/jq" <<'STUB'
+#!/bin/sh
+case "$1 $2" in "$JQ_FAIL"*) echo "jq: stub error" >&2; exit "${JQ_EXIT:-5}" ;; esac
+exec "$REAL_JQ" "$@"
+STUB
+# tr fails only on the login in TR_FAIL.
+cat > "$tmp/tr/tr" <<'STUB'
+#!/bin/sh
+in=$(cat)
+[ "$in" = "$TR_FAIL" ] && { echo "tr: stub error" >&2; exit 4; }
+printf '%s\n' "$in" | "$REAL_TR" "$@"
+STUB
+# gh fails once with an error body on stdout, then works.
+cat > "$tmp/gh/gh" <<'STUB'
+#!/bin/sh
+[ -e "$FX/failed" ] || { : > "$FX/failed"; echo '{"message":"Bad"}'
+  echo "gh: first call (HTTP 502)" >&2; exit 1; }
+exec "$REAL_GH" "$@"
+STUB
+printf '#!/bin/sh\nexit 1\n' > "$tmp/date/date"
+chmod +x "$tmp/jq/jq" "$tmp/tr/tr" "$tmp/gh/gh" "$tmp/date/date" || exit 1
+
+PATH=$tmp/jq:$OLDPATH
+export JQ_FAIL
+JQ_FAIL="-s ."
+says "jq file list failure" 5 "could not read the changed files as JSON." "$URL"
+JQ_FAIL="-r 
+def version_line"
+says "jq classify failure" 5 "could not classify the changed files." "$URL"
+says "jq failure: the hint is about jq" 5 "First read the error above. Check that jq is installed" "$URL"
+JQ_FAIL="length"
+says "jq count failure" 5 "could not count the changed files." "$URL"
+# A step that exits 2 is not a usage error: it still names the step.
+export JQ_EXIT=2
+says "jq exit 2 names its step" 2 "could not count the changed files. The step failed with exit 2." "$URL"
+unset JQ_EXIT
+
+PATH=$tmp/tr:$OLDPATH
+export TR_FAIL=Author
+scene "[$M]" Author OWNER
+says "tr failure on the author" 4 "could not read the login of the pull request author." "$URL"
+says "tr failure: the hint is about tr" 4 "First read the error above. Check that the tr command works" "$URL"
+scene "[$M]"
+TR_FAIL=Bot
+says "tr failure on the signed-in user" 4 "could not read the login of the signed-in GitHub user. The step failed with exit 4. First read the error above. Check that the tr command works" "$URL"
+
+PATH=$tmp/gh:$OLDPATH
+expect '{"need":false,"class":"small-fix"}' "a failed first gh call leaves no output"
+
+# The first error is printed when the second try works, and when the wait fails.
+rm -f "$FX/failed"
+err=$(bash scripts/review-need.sh "$URL" 2>&1 >/dev/null)
+case $err in
+  *"could not "*) echo "FAIL retry that works: $err"; fail=1 ;;
+  *"HTTP 502"*"Trying once more"*"Run code: "*) echo "ok   a failed first gh call is reported" ;;
+  *) echo "FAIL first gh error: $err"; fail=1 ;;
+esac
+GH_RETRY_SLEEP=bad
+rm -f "$FX/failed"
+says "a failed wait keeps the first gh error" 1 "HTTP 502" "$URL"
+rm -f "$FX/failed"
+says "a failed wait names the wait" 1 "If GH_RETRY_SLEEP is set (now 'bad')" "$URL"
+
+PATH=$OLDPATH
+STUB_FAIL=pr
+says "a failed wait stops the script" 1 "could not read the pull request from GitHub." "$URL"
+STUB_FAIL= GH_RETRY_SLEEP=0
+
+PATH=$tmp/date:$OLDPATH
+session=${CLAUDE_CODE_SESSION_ID:-}
+unset CLAUDE_CODE_SESSION_ID
+err=$(bash scripts/review-need.sh nope 2>&1)
+case $err in
+  *"Run code: no-date-"*) echo "ok   a date failure keeps a run code" ;;
+  *) echo "FAIL date failure: $err"; fail=1 ;;
+esac
+[ -z "$session" ] || export CLAUDE_CODE_SESSION_ID="$session"
+PATH=$OLDPATH
+
+# A usage error stays a single line: no step message after it.
+err=$(bash scripts/review-need.sh nope 2>&1 >/dev/null)
+case $err in
+  *"could not "*) echo "FAIL usage is quiet: $err"; fail=1 ;;
+  *) echo "ok   usage stays quiet" ;;
+esac
+
+# A failed write of the answer names that step, not the one before it.
+err=$(bash scripts/review-need.sh "$URL" 2>&1 >&-)
+case $err in
+  *"review-need: could not print the answer."*"standard output is open"*"Run code: "*) echo "ok   write failure names its step" ;;
+  *) echo "FAIL write failure: $err"; fail=1 ;;
+esac
 exit $fail
