@@ -62,3 +62,7 @@ The script exits nonzero and prints nothing when the GitHub API fails, so a call
 ```sh
 sh scripts/test.sh
 ```
+
+## License
+
+[PolyForm Shield 1.0.0](LICENSE).
